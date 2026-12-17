@@ -16,15 +16,37 @@ function codeDe(langue: string) {
   return language === 'no' || language === 'nn' ? 'nb' : language
 }
 
-// « auto », ou un code mal écrit dans les réglages : la langue du poste.
-export function choisirLangue(reglage: unknown) {
-  const poste = Intl.DateTimeFormat().resolvedOptions().locale
+const moteur = Intl.DateTimeFormat().resolvedOptions().locale
+
+function adopter(langue: string) {
   try {
-    code = codeDe(typeof reglage === 'string' && reglage !== 'auto' ? reglage : poste)
+    code = codeDe(langue)
   } catch {
-    code = codeDe(poste)
+    code = codeDe(moteur) // code mal écrit
   }
   textes = LANGUES[code]
+}
+
+const estAuto = (reglage: unknown) => typeof reglage !== 'string' || reglage === 'auto'
+
+// Au chargement du mod ; `suivrePoste` précise ensuite « auto ».
+export const choisirLangue = (reglage: unknown) =>
+  adopter(estAuto(reglage) ? moteur : String(reglage))
+
+// Hors de Windows, le moteur des mods se dit « en-US » quelle que soit la langue
+// du poste (vu sur un Mac en français) : on lit LANG, puis les réglages du Mac.
+export async function suivrePoste($: EngineInterface, reglage: unknown) {
+  if (!estAuto(reglage) || (await $.env.get('OS')) === 'Windows_NT') return
+  const lang =
+    (await $.env.get('LC_ALL')) || (await $.env.get('LC_MESSAGES')) || (await $.env.get('LANG')) || ''
+  const trouve = /^[a-z]{2,3}(_[a-z]+)?(?=[.@]|$)/i.exec(lang)?.[0] // ni C ni POSIX
+  if (trouve) return adopter(trouve.replace('_', '-'))
+
+  const mac = await $.process
+    .run(['/usr/bin/defaults', 'read', '-g', 'AppleLanguages'], { timeoutMs: 3000 })
+    .catch(() => undefined)
+  const premiere = mac?.exitCode === 0 && /[a-z]{2,3}(-[a-z0-9]+)*/i.exec(mac.stdout)?.[0]
+  if (premiere) adopter(premiere)
 }
 
 export const dire = (cle: keyof Textes) => (textes ?? EN)[cle]

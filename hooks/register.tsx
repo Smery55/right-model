@@ -4,7 +4,14 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Hud } from '../types'
 import { ameliorer } from './ameliorer'
 import { bilan, journaliser } from './journal'
-import { choisirLangue, dire, relireTraduction, resteATraduire, traduire } from './langue'
+import {
+  choisirLangue,
+  dire,
+  relireTraduction,
+  resteATraduire,
+  suivrePoste,
+  traduire,
+} from './langue'
 import { EFFORTS, famille, MODELES, parmi, rang, REGLAGES } from './reglages'
 import type { Effort, Genre, Modele, Profil } from './reglages'
 
@@ -163,9 +170,10 @@ export const register: Register = (on, options) => {
   }
 
   on('session.start', async ($, e, next) => {
+    await suivrePoste($, options.language)
+    await relireTraduction($)
     // Un rechargement du mod pendant une réécriture la laisserait « en cours ».
     await noter($, { redaction: false })
-    await relireTraduction($)
     await $.command.register({
       name: 'right-model',
       description: dire('command'),

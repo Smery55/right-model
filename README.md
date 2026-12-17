@@ -22,7 +22,7 @@ claude plugin install right-model --marketplace Smery55/right-model
 
 In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `Smery55/right-model`, then **Add plugin**.
 
-Then start a new conversation. Tested on Windows with Claude Code 2.1.319 and 2.1.345.
+Then start a new conversation. Tested on Windows with Claude Code 2.1.319 and 2.1.345; also used on a Mac.
 
 ## What it does
 
@@ -86,7 +86,10 @@ These calls count toward your usage. Sorting a request takes about a second.
 On your computer, the mod keeps:
 
 - a log in `~/.claude/right-model/journal/` (or under `CLAUDE_CONFIG_DIR` if you set it): model, effort, duration and tokens of each turn, never the text of your requests. It is also written while automatic selection is off;
+- if your language is not included, its translation;
 - your last 12 corrections, with the first 300 characters of each corrected request.
+
+On a Mac, it runs `/usr/bin/defaults read -g AppleLanguages` when a session starts, to know your language. It runs no other command.
 
 If the sorting fails or takes more than 8 seconds, your request goes out with the model and effort you picked.
 

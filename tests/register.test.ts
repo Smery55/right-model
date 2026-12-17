@@ -30,6 +30,8 @@ function moteur(on: On) {
     maison: 'C:/moi' as string | undefined,
     config: undefined as string | undefined,
     commandes: [] as string[],
+    env: {} as Record<string, string>,
+    mac: undefined as string | undefined,
     illisibles: [] as string[],
   }
   on('model.complete', (_, e) => {
@@ -75,7 +77,7 @@ function moteur(on: On) {
   })
   on('env.get', (_, e) =>
     ({
-      value: e.name === 'USERPROFILE' ? m.maison : e.name === 'CLAUDE_CONFIG_DIR' ? m.config : undefined,
+      value: e.name === 'USERPROFILE' ? m.maison : e.name === 'CLAUDE_CONFIG_DIR' ? m.config : m.env[e.name],
     }) as never,
   )
   on('clock.now', () => ({ value: m.heure }) as never)
@@ -110,6 +112,11 @@ function moteur(on: On) {
     m.toasts.push(e.text)
 
     return { value: undefined } as never
+  })
+  on('process.run', () => {
+    if (m.mac === undefined) throw new Error('commande absente')
+
+    return { value: { exitCode: 0, stdout: m.mac, stderr: '' } } as never
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }) as never)
   on('command.register', (_, e) => {
@@ -631,3 +638,27 @@ for (const [profile, attendu] of [
     } as never)
     expect(m.agents.at(-1)?.model).toBe(attendu)
   })
+
+for (const [nom, env, mac, attendu] of [
+  ['les réglages du Mac', {}, '(\n    "fr-FR",\n    "en-US"\n)\n', 'Améliorer'],
+  ['LANG avant les réglages du Mac', { LANG: 'pt_BR.UTF-8' }, '(\n    "fr-FR"\n)\n', 'Melhorar'],
+  ['les réglages du Mac quand LANG vaut C', { LANG: 'C.UTF-8' }, '(\n    "zh-Hant-TW"\n)\n', '改進'],
+] as const)
+  test(`hors de Windows, la langue suit ${nom}`, async ($, on) => {
+    const m = moteur(on)
+    m.env = env
+    m.mac = mac
+    await $.session.start({ cwd: '/' } as never)
+    const ui = await bandeau($)
+    expect((await ui.find({ key: 'ameliorer' }))?.text).toContain(attendu)
+    await ui.unmount()
+  })
+
+test('une langue choisie l’emporte sur celle du poste', { options: { language: 'de' } }, async ($, on) => {
+  const m = moteur(on)
+  m.env = { LANG: 'pt_BR.UTF-8' }
+  await $.session.start({ cwd: '/' } as never)
+  const ui = await bandeau($)
+  expect((await ui.find({ key: 'ameliorer' }))?.text).toContain('Verbessern')
+  await ui.unmount()
+})
