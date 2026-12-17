@@ -42,9 +42,9 @@ export async function suivrePoste($: EngineInterface, reglage: unknown) {
   const trouve = /^[a-z]{2,3}(_[a-z]+)?(?=[.@]|$)/i.exec(lang)?.[0] // ni C ni POSIX
   if (trouve) return adopter(trouve.replace('_', '-'))
 
-  const mac = await $.process
-    .run(['/usr/bin/defaults', 'read', '-g', 'AppleLanguages'], { timeoutMs: 3000 })
-    .catch(() => undefined)
+  const mac = await $.process.run(['/usr/bin/defaults', 'read', '-g', 'AppleLanguages'], {
+    timeoutMs: 3000,
+  }).catch(() => undefined)
   const premiere = mac?.exitCode === 0 && /[a-z]{2,3}(-[a-z0-9]+)*/i.exec(mac.stdout)?.[0]
   if (premiere) adopter(premiere)
 }

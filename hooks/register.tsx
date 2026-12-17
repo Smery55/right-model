@@ -130,7 +130,7 @@ const hud = atom({ plugin: 'right-model', key: 'hud' } as const, {
   original: '',
 })
 const noter = ($: EngineInterface, quoi: Partial<Hud>) =>
-  update($, hud, h => ({ ...h, ...quoi }))
+  update($, hud, avant => ({ ...avant, ...quoi }))
 
 async function basculer($: EngineInterface) {
   const { actif } = await read($, hud)

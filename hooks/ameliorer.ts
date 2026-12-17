@@ -85,24 +85,22 @@ export async function ameliorer($: EngineInterface): Promise<string | undefined>
 
   const contexte = `<memoire>\n${await memoire($)}\n</memoire>\n\n<conversation>\n${await conversation($)}\n</conversation>`
   const demander = (model: 'opus' | 'sonnet') =>
-    $.model
-      .complete({
-        model,
-        effort: 'medium',
-        maxTokens: 10_000,
-        timeoutMs: 90_000,
-        system: CONSIGNE,
-        // Le JSON sert de garde : une réponse coupée ne se lit pas, donc ne
-        // remplace jamais le brouillon.
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['prompt'],
-          properties: { prompt: { type: 'string' } },
-        },
-        prompt: `${contexte}\n\n<brouillon>\n${brouillon}\n</brouillon>`,
-      })
-      .catch(() => undefined)
+    $.model.complete({
+      model,
+      effort: 'medium',
+      maxTokens: 10_000,
+      timeoutMs: 90_000,
+      system: CONSIGNE,
+      // Le JSON sert de garde : une réponse coupée ne se lit pas, donc ne
+      // remplace jamais le brouillon.
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['prompt'],
+        properties: { prompt: { type: 'string' } },
+      },
+      prompt: `${contexte}\n\n<brouillon>\n${brouillon}\n</brouillon>`,
+    }).catch(() => undefined)
   // Opus peut manquer : forfait, règle d'une organisation, surcharge.
   let r = await demander('opus')
   if (!r || (!r.isAnswered && r.reason === 'api-error')) r = await demander('sonnet')

@@ -1,6 +1,6 @@
 {
   "name": "right-model",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Picks the right Claude model and effort level for each request and each subagent, shows it above the prompt in your language, and turns a rough draft into a clear request",
   "author": { "name": "Smery55", "url": "https://github.com/Smery55" },
   "homepage": "https://github.com/Smery55/right-model",
