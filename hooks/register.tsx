@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Hud } from '../types'
 import { ameliorer } from './ameliorer'
 import { journaliser } from './journal'
-import { dire } from './langue'
+import { dire, reglerLangue } from './langue'
 
 type Modele = 'haiku' | 'sonnet' | 'opus' | 'fable'
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -37,13 +37,15 @@ const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 const CRANS: readonly Genre[] = ['bref', 'courant', 'exigeant', 'difficile']
 const GENRES = ['suite', ...CRANS] as const
 
-const NOM_EFFORT: Record<Effort, string> = {
-  low: dire('low', 'bas'),
-  medium: dire('medium', 'moyen'),
-  high: dire('high', 'élevé'),
-  xhigh: dire('very high', 'très élevé'),
-  max: dire('max', 'maximum'),
-}
+// Une fonction, pas une table : la langue n'est connue qu'au démarrage de la session.
+const nomEffort = (effort: Effort) =>
+  ({
+    low: dire('low', 'bas'),
+    medium: dire('medium', 'moyen'),
+    high: dire('high', 'élevé'),
+    xhigh: dire('very high', 'très élevé'),
+    max: dire('max', 'maximum'),
+  })[effort]
 
 // Les autres types d'agents ont leur propre modèle dans leur définition.
 const AGENTS_LIBRES = ['general-purpose', 'claude', 'Explore', 'Plan']
@@ -195,6 +197,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // Un rechargement du mod pendant une réécriture la laisserait « en cours ».
     await noter($, { redaction: false })
+    await reglerLangue($)
     await $.command.register({
       name: 'right-model',
       description: dire('Turn automatic model and effort selection on or off', 'Activer ou couper le choix automatique du modèle et de l’effort'),
@@ -339,7 +342,7 @@ export const register: Register = on => {
         {etat.actif && niveau && (
           <Text>
             <Text color="suggestion">{'▮'.repeat(cran)}</Text>
-            <Text dimColor>{`${'▯'.repeat(EFFORTS.length - cran)} ${NOM_EFFORT[niveau]}`}</Text>
+            <Text dimColor>{`${'▯'.repeat(EFFORTS.length - cran)} ${nomEffort(niveau)}`}</Text>
           </Text>
         )}
         {etat.actif && cranActuel > 0 && (

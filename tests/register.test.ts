@@ -368,3 +368,20 @@ test('chaque tour laisse une ligne au journal, sans le texte de la demande', asy
   expect(JSON.parse(lignes[1] ?? '')).toMatchObject({ genre: 'courant', effort: 'medium', duree: 5 })
   expect(lignes.join()).not.toContain('une demande')
 })
+
+test('la langue suit les réglages du Mac, puis LANG s’il est donné', async ($, on) => {
+  let lang: string | undefined
+  on('env.get', (_, e) => ({ value: e.name === 'LANG' ? lang : undefined }) as never)
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '(\n    "fr-FR",\n    "en-US"\n)\n', stderr: '' } }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', () => ({ value: { command: 'right-model' } }))
+  const demarrer = () => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const texte = async () => ((await $.command.run({ command: 'right-model', args: '' } as never)) as { text: string }).text
+
+  await demarrer()
+  expect(await texte()).toContain('Choix automatique coupé')
+
+  lang = 'en_US.UTF-8'
+  await demarrer()
+  expect(await texte()).toContain('selection: on')
+})
