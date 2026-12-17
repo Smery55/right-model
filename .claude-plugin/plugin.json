@@ -1,6 +1,26 @@
 {
   "name": "right-model",
-  "version": "0.1.0",
-  "description": "Picks the right Claude model and effort level for each request, in the conversation and for subagents",
-  "types": "./types/index.d.ts"
+  "version": "0.2.0",
+  "description": "Picks the right Claude model and effort level for each request and each subagent, shows it above the prompt in your language, and turns a rough draft into a clear request",
+  "author": { "name": "Smery55", "url": "https://github.com/Smery55" },
+  "homepage": "https://github.com/Smery55/right-model",
+  "repository": "https://github.com/Smery55/right-model",
+  "license": "MIT",
+  "keywords": ["mod", "model", "effort", "router", "subagents", "prompt", "usage", "multilingual"],
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "profile": {
+      "type": "string",
+      "title": "Profile",
+      "description": "savings uses lighter models, quality thinks harder, balanced sits in between",
+      "options": ["savings", "balanced", "quality"],
+      "default": "balanced"
+    },
+    "language": {
+      "type": "string",
+      "title": "Language",
+      "description": "auto follows your computer, or a language code such as fr, ja or pt",
+      "default": "auto"
+    }
+  }
 }

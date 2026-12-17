@@ -2,6 +2,8 @@ import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+import { LANGUES } from '../hooks/textes'
+
 type Envoi = { model: string; effort?: string | number }
 
 // Tient lieu de moteur : `verdict` répond à la place de Haiku, `envois` garde
@@ -17,15 +19,26 @@ function moteur(on: On) {
     saisie: '',
     systeme: '',
     recu: '',
+    modeles: [] as string[],
+    refuses: [] as string[],
+    toasts: [] as string[],
     boite: {} as Record<string, unknown>,
     fichiers: {} as Record<string, string>,
     pendantLeTri: () => {},
+    session: 's1',
+    heure: 0,
+    maison: 'C:/moi' as string | undefined,
+    config: undefined as string | undefined,
+    commandes: [] as string[],
+    illisibles: [] as string[],
   }
   on('model.complete', (_, e) => {
     m.systeme = e.system ?? ''
     m.recu = e.prompt
     m.tris += 1
+    m.modeles.push(e.model)
     m.pendantLeTri()
+    if (m.refuses.includes(e.model)) throw new Error('modèle interdit')
 
     return {
       value: m.verdict
@@ -60,22 +73,50 @@ function moteur(on: On) {
 
     return { value: undefined } as never
   })
-  on('env.get', () => ({ value: 'C:/moi' }) as never)
-  on('clock.now', () => ({ value: 0 }) as never)
-  on('session.id', () => ({ value: 's1' }) as never)
+  on('env.get', (_, e) =>
+    ({
+      value: e.name === 'USERPROFILE' ? m.maison : e.name === 'CLAUDE_CONFIG_DIR' ? m.config : undefined,
+    }) as never,
+  )
+  on('clock.now', () => ({ value: m.heure }) as never)
+  on('clock.after', () => ({ value: undefined }) as never)
+  on('session.id', () => ({ value: m.session }) as never)
   on('session.root', () => ({ value: 'C:\\dev' }) as never)
   // Le moteur passe les chemins à la façon de la machine.
   const chemin = (p: string) => p.replaceAll('\\', '/')
-  on('fs.exists', (_, e) => ({ value: chemin(e.path) in m.fichiers }) as never)
-  on('fs.read', (_, e) => ({ value: m.fichiers[chemin(e.path)] }) as never)
+  on('fs.exists', (_, e) =>
+    ({ value: Object.keys(m.fichiers).some(f => f.startsWith(chemin(e.path))) }) as never,
+  )
+  on('fs.list', (_, e) =>
+    ({
+      value: Object.keys(m.fichiers)
+        .filter(f => f.startsWith(`${chemin(e.path)}/`))
+        .map(f => ({ name: f.split('/').at(-1), kind: 'file', size: 1, mtimeMs: m.heure, isLink: false })),
+    }) as never,
+  )
+  on('fs.read', (_, e) => {
+    const texte = m.fichiers[chemin(e.path)]
+    if (texte === undefined || m.illisibles.includes(chemin(e.path))) throw new Error('ENOENT')
+
+    return { value: texte } as never
+  })
   on('fs.write', (_, e) => {
     m.fichiers[chemin(e.path)] = e.text
 
     return { value: undefined } as never
   })
   on('turn.complete', (_, e) => ({ text: e.answer }) as never)
-  on('ui.toast', () => ({ value: undefined }) as never)
-  on('command.register', () => ({ value: { command: 'right-model' } }))
+  on('ui.toast', (_, e) => {
+    m.toasts.push(e.text)
+
+    return { value: undefined } as never
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }) as never)
+  on('command.register', (_, e) => {
+    m.commandes.push(`${e.name} : ${e.description}`)
+
+    return { value: { command: e.name } }
+  })
   on('turn.step', async function* (_, e) {
     m.envois.push({ model: e.model, effort: e.effort })
 
@@ -122,6 +163,7 @@ async function demander(
     origin: { kind: 'composer' },
     ...(turnId ? { turnId } : {}),
   } as never)
+  await $.turn.start({ text: 'une demande', turnId: 't' } as never)
   const flux = $.turn.step({
     turnId: 't',
     index: 0,
@@ -254,20 +296,20 @@ test('/right-model coupe le choix automatique', async ($, on) => {
   expect(m.tris).toBe(0)
 })
 
-test('le bandeau montre le choix et sa pastille le coupe', async ($, on) => {
+test('le bandeau montre le choix et sa pastille le coupe', { options: { language: 'en' } }, async ($, on) => {
   const m = moteur(on)
   await demander($, m, tri('bref'))
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await bandeau($, surface)
     expect((await ui.find({ key: 'auto' }))?.text).toContain('Haiku')
-    expect(await ui.find({ type: 'Text', text: /bas|low/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /low/ })).toBeDefined()
     await ui.unmount()
   }
 
   const ui = await bandeau($)
   await ui.press({ key: 'auto' })
-  expect((await ui.find({ key: 'auto' }))?.text).toMatch(/Manuel|Manual/)
+  expect((await ui.find({ key: 'auto' }))?.text).toContain('Manual')
   expect((await demander($, m, tri('bref')))?.model).toBe('claude-opus-5-5')
   await ui.unmount()
 })
@@ -328,13 +370,14 @@ test('Améliorer ne perd jamais le brouillon', async ($, on) => {
 test('Améliorer lit la mémoire du projet et la conversation', async ($, on) => {
   const m = moteur(on)
   m.fichiers['C:/moi/.claude/projects/C--dev/memory/MEMORY.md'] = 'règle maison'
+  m.fichiers['C:/dev/CLAUDE.md'] = 'consigne du projet'
   m.messages = [{ role: 'user', text: 'message passé', toolUses: [] }]
   m.saisie = 'mon brouillon'
   m.verdict = JSON.stringify({ prompt: 'mieux' })
   const ui = await bandeau($)
   await ui.press({ key: 'ameliorer' })
 
-  for (const morceau of ['règle maison', 'Utilisateur : message passé', 'mon brouillon'])
+  for (const morceau of ['règle maison', 'consigne du projet', 'Utilisateur : message passé', 'mon brouillon'])
     expect(m.recu).toContain(morceau)
   await ui.unmount()
 })
@@ -368,3 +411,223 @@ test('chaque tour laisse une ligne au journal, sans le texte de la demande', asy
   expect(JSON.parse(lignes[1] ?? '')).toMatchObject({ genre: 'courant', effort: 'medium', duree: 5 })
   expect(lignes.join()).not.toContain('une demande')
 })
+
+test('chaque langue a tous ses textes', () => {
+  const cles = Object.keys(LANGUES.en ?? {})
+  for (const [code, textes] of Object.entries(LANGUES)) {
+    expect(new Intl.Locale(code).language).toBe(code.split('-')[0])
+    expect(Object.keys(textes)).toEqual(cles)
+    expect(Object.values(textes).filter(t => !t.trim())).toEqual([])
+  }
+})
+
+for (const [language, attendu] of [
+  ['ja', '改善'],
+  ['pt-BR', 'Melhorar'],
+  ['zh-TW', '改進'],
+  ['nn', 'Forbedre'],
+] as const)
+  test(`l’interface s’affiche en ${language}`, { options: { language } }, async ($, on) => {
+    moteur(on)
+    const ui = await bandeau($)
+    expect((await ui.find({ key: 'ameliorer' }))?.text).toContain(attendu)
+    await ui.unmount()
+  })
+
+test('une langue absente est traduite une fois, après la réponse', { options: { language: 'ka' } }, async ($, on) => {
+  const m = moteur(on)
+  const finir = () =>
+    $.turn.complete({ turnId: 't', answer: 'fini', reason: 'answer', durationMs: 5 } as never)
+  const ui = await bandeau($)
+  const lire = async () => (await ui.find({ key: 'ameliorer' }))?.text
+
+  await demander($, m, tri('courant'))
+  expect(await lire()).toContain('Improve')
+  m.verdict = JSON.stringify({ ...LANGUES.en, improve: 'გაუმჯობესება' })
+  await finir()
+  expect(m.recu).toContain('ka')
+  expect(await lire()).toContain('გაუმჯობესება')
+  expect(m.boite.traduction).toMatchObject({ code: 'ka' })
+  const appels = m.tris
+  await finir()
+  expect(m.tris).toBe(appels)
+  await ui.unmount()
+})
+
+test('une traduction incomplète laisse l’anglais', { options: { language: 'ka' } }, async ($, on) => {
+  const m = moteur(on)
+  m.verdict = JSON.stringify({ improve: 'x' })
+  await $.turn.complete({ turnId: 't', answer: 'fini', reason: 'answer', durationMs: 5 } as never)
+
+  expect(m.tris).toBe(1)
+  expect(m.boite.traduction).toBeUndefined()
+})
+
+test('le profil change le modèle et l’effort', { options: { profile: 'savings' } }, async ($, on) => {
+  const m = moteur(on)
+  expect(await demander($, m, tri('courant'))).toEqual({ model: 'sonnet', effort: 'medium' })
+})
+
+test('le profil « quality » réfléchit plus', { options: { profile: 'quality' } }, async ($, on) => {
+  const m = moteur(on)
+  expect(await demander($, m, tri('courant'))).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+})
+
+test('Haiku interdit : la demande part avec les réglages de la session', async ($, on) => {
+  const m = moteur(on)
+  m.refuses = ['haiku']
+  expect(await demander($, m, tri('bref'))).toEqual({ model: 'claude-opus-5-5', effort: 'xhigh' })
+})
+
+test('sans Opus, Améliorer passe par Sonnet', async ($, on) => {
+  const m = moteur(on)
+  m.refuses = ['opus']
+  m.saisie = 'brouillon'
+  m.verdict = JSON.stringify({ prompt: 'mieux' })
+  const ui = await bandeau($)
+  await ui.press({ key: 'ameliorer' })
+  expect(m.modeles).toEqual(['opus', 'sonnet'])
+  expect(m.saisie).toBe('mieux')
+  await ui.unmount()
+})
+
+test('/right-model stats compte ce qui a changé, sans couper le mod', { options: { language: 'en' } }, async ($, on) => {
+  const m = moteur(on)
+  const stats = async () =>
+    (await $.command.run({ command: 'right-model', args: 'stats' } as never)).text
+  const finir = () =>
+    $.turn.complete({ turnId: 't', answer: 'fini', reason: 'answer', durationMs: 5 } as never)
+
+  expect(await stats()).toContain('Nothing recorded')
+  await demander($, m, tri('bref'))
+  await finir()
+  await $.turn.start({ text: 'un agent a fini', turnId: 't2' } as never)
+  await finir() // un tour que l'utilisateur n'a pas demandé
+  await demander($, m, tri('difficile'))
+  await finir()
+
+  const texte = await stats()
+  expect(texte).toContain('Requests: 2')
+  expect(texte).toContain('Lighter model than the one you picked: 1 (50%)')
+  expect(texte).toContain('Lower effort than the one you picked: 1 (50%)')
+  expect(texte).toContain('Higher effort than the one you picked: 0 (0%)')
+  expect((await demander($, m, tri('bref')))?.effort).toBe('low')
+  expect(await stats()).toContain('Corrected by you: 0')
+})
+
+const finir = ($: Engine, agentId?: string) =>
+  $.turn.complete({
+    turnId: 't',
+    answer: 'fini',
+    reason: 'answer',
+    durationMs: 5,
+    ...(agentId ? { agentId } : {}),
+  } as never)
+const stats = async ($: Engine) =>
+  (await $.command.run({ command: 'right-model', args: ' Stats ' } as never)).text
+const enAnglais = { options: { language: 'en' } }
+const JOURNAL = 'C:/moi/.claude/right-model/journal'
+
+test('la commande est déclarée dans la langue de l’interface', { options: { language: 'de' } }, async ($, on) => {
+  const m = moteur(on)
+  await $.session.start({ cwd: 'C:/dev' } as never)
+  expect(m.commandes[0]).toMatch(/^right-model : Automatische/)
+})
+
+test('un mot inconnu après la commande ne coupe rien', async ($, on) => {
+  const m = moteur(on)
+  await $.command.run({ command: 'right-model', args: 'statistiques' } as never)
+  expect((await demander($, m, tri('bref')))?.effort).toBe('low')
+})
+
+test('la traduction gardée sert aux sessions suivantes, sans nouvel appel', { options: { language: 'ka' } }, async ($, on) => {
+  const m = moteur(on)
+  m.boite.traduction = {
+    code: 'ka',
+    source: JSON.stringify(LANGUES.en),
+    textes: { ...LANGUES.en, improve: 'გაუმჯობესება' },
+  }
+  await $.session.start({ cwd: 'C:/dev' } as never)
+  await finir($)
+  const ui = await bandeau($)
+  expect((await ui.find({ key: 'ameliorer' }))?.text).toContain('გაუმჯობესება')
+  expect(m.tris).toBe(0)
+  await ui.unmount()
+})
+
+test('une autre conversation repart de zéro', async ($, on) => {
+  const m = moteur(on)
+  await demander($, m, tri('bref'))
+  await finir($)
+  m.session = 's2' // `/resume` d'une conversation déjà commencée
+  expect(await demander($, m, tri('bref'))).toEqual({ model: 'claude-opus-5-5', effort: 'low' })
+  expect(m.recu).not.toContain('fini')
+})
+
+test('des tours qui finissent ensemble gardent chacun leur ligne', async ($, on) => {
+  const m = moteur(on)
+  await Promise.all(['a', 'b', 'c', 'd'].map(a => finir($, a)))
+  expect(m.fichiers[`${JOURNAL}/s1.jsonl`]?.trim().split('\n').length).toBe(4)
+})
+
+test('le journal suit CLAUDE_CONFIG_DIR, et ne s’écrit pas sans dossier personnel', async ($, on) => {
+  const m = moteur(on)
+  m.maison = undefined
+  await finir($)
+  expect(Object.keys(m.fichiers)).toEqual([])
+  m.config = 'D:/reglages'
+  await finir($)
+  expect(Object.keys(m.fichiers)).toEqual(['D:/reglages/right-model/journal/s1.jsonl'])
+})
+
+test('le bilan oublie ce qui a plus de 30 jours et survit à un fichier illisible', enAnglais, async ($, on) => {
+  const m = moteur(on)
+  await demander($, m, tri('bref'))
+  await finir($)
+  m.fichiers[`${JOURNAL}/gros.jsonl`] = 'x'
+  m.illisibles = [`${JOURNAL}/gros.jsonl`]
+  expect(await stats($)).toContain('Requests: 1')
+  m.heure = 31 * 24 * 3600 * 1000
+  expect(await stats($)).toContain('Nothing recorded')
+})
+
+test('une demande tapée pendant un tour est comptée aussi', enAnglais, async ($, on) => {
+  const m = moteur(on)
+  await demander($, m, tri('courant'))
+  m.verdict = tri('courant')
+  await $.prompt.submit({ text: 'et aussi', wait: false, origin: { kind: 'composer' }, turnId: 't' } as never)
+  await finir($)
+  await $.turn.start({ text: 'et aussi', turnId: 't2' } as never)
+  await finir($)
+  expect(await stats($)).toContain('Requests: 2')
+})
+
+test('une demande corrigée trois fois compte pour une', enAnglais, async ($, on) => {
+  const m = moteur(on)
+  await demander($, m, tri('courant'))
+  await finir($)
+  const ui = await bandeau($)
+  for (const key of ['plus', 'plus', 'moins']) await ui.press({ key })
+  expect(await stats($)).toContain('Corrected by you: 1')
+  await ui.unmount()
+})
+
+for (const [profile, attendu] of [
+  [undefined, 'sonnet'],
+  ['savings', 'haiku'],
+  ['quality', 'opus'],
+] as const)
+  test(`le profil ${profile ?? 'par défaut'} règle aussi les sous-agents`, { options: profile ? { profile } : {} }, async ($, on) => {
+    const m = moteur(on)
+    m.verdict = tri('courant')
+    await $.agent.spawn({
+      tool_use_id: 'x',
+      description: 'd',
+      prompt: 'p',
+      subagentType: 'general-purpose',
+      parentModel: 'claude-opus-5-5',
+      background: false,
+      fork: false,
+    } as never)
+    expect(m.agents.at(-1)?.model).toBe(attendu)
+  })

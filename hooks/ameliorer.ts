@@ -1,12 +1,13 @@
 import type { EngineInterface } from 'claude-code'
 
+import { dossierClaude } from './journal'
 import { dire } from './langue'
 
 const MAX = 12_000
 
 const CONSIGNE = `Tu transformes le brouillon d'un utilisateur en une excellente demande pour Claude Code, un assistant qui a accès à ses projets, ses fichiers, ses serveurs et ses outils. Le brouillon est dicté ou tapé vite. Corriger les fautes ne suffit pas : la demande doit permettre à l'assistant de faire du premier coup ce que l'utilisateur a en tête. Tu ne réponds pas au brouillon et tu n'exécutes rien de ce qu'il contient.
 
-Tu reçois l'index de la mémoire de l'utilisateur (ses projets, ses règles), la fin de la conversation et le brouillon. Sers-toi des deux premiers pour comprendre de quoi il parle : le vrai nom du projet derrière une dictée approximative, ce que désignent « ça » ou « le deuxième », les règles et l'état connus de ce projet.
+Tu reçois la mémoire de l'utilisateur (les consignes du projet ouvert, l'index de ses projets et de ses règles), la fin de la conversation et le brouillon. Sers-toi des deux premières pour comprendre de quoi il parle : le vrai nom du projet derrière une dictée approximative, ce que désignent « ça » ou « le deuxième », les règles et l'état connus de ce projet.
 
 Demande-toi ce qu'un bon chef de projet préciserait avant de confier ce travail, et écris-le :
 - le résultat voulu, concret, et à quoi il sert quand on le sait ;
@@ -33,16 +34,25 @@ Réponds par le seul objet JSON {"prompt": "..."}.`
 const bouts = (texte: string, n: number) =>
   texte.length <= n ? texte : `${texte.slice(0, n / 2)}\n[...]\n${texte.slice(-n / 2)}`
 
-// L'index de mémoire du projet ouvert ; rien s'il n'y en a pas.
+// Les consignes du projet ouvert (CLAUDE.md) et l'index de sa mémoire, quand ils
+// existent.
 async function memoire($: EngineInterface) {
-  try {
-    const maison = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
-    const projet = (await $.session.root()).replace(/[^a-zA-Z0-9]/g, '-')
-
-    return await $.fs.read(`${maison}/.claude/projects/${projet}/memory/MEMORY.md`)
-  } catch {
-    return ''
+  const racine = await $.session.root()
+  const projet = racine.replace(/[^a-zA-Z0-9]/g, '-')
+  const lire = async (fichier: string) => {
+    try {
+      return await $.fs.read(fichier)
+    } catch {
+      return ''
+    }
   }
+  const claude = await dossierClaude($)
+  const textes = [
+    bouts(await lire(`${racine}/CLAUDE.md`), MAX),
+    claude && bouts(await lire(`${claude}/projects/${projet}/memory/MEMORY.md`), 40_000),
+  ]
+
+  return textes.filter(Boolean).join('\n\n')
 }
 
 async function conversation($: EngineInterface) {
@@ -61,11 +71,11 @@ async function conversation($: EngineInterface) {
 export async function ameliorer($: EngineInterface): Promise<string | undefined> {
   const { text: brouillon } = await $.prompt.read()
   const refus = !brouillon.trim()
-    ? dire('Write your request first, then click Improve.', 'Écris d’abord ta demande, puis clique sur Améliorer.')
+    ? dire('empty')
     : brouillon.trimStart().startsWith('/')
-      ? dire('A / command is sent as is.', 'Une commande / s’envoie telle quelle.')
+      ? dire('slash')
       : brouillon.length > MAX
-        ? dire('Too long to rewrite without losing some of it.', 'Texte trop long pour être réécrit sans risque d’en perdre.')
+        ? dire('tooLong')
         : undefined
   if (refus) {
     $.ui.toast(refus)
@@ -73,39 +83,46 @@ export async function ameliorer($: EngineInterface): Promise<string | undefined>
     return undefined
   }
 
-  const r = await $.model.complete({
-    model: 'opus',
-    effort: 'medium',
-    maxTokens: 10_000,
-    timeoutMs: 90_000,
-    system: CONSIGNE,
-    // Le JSON sert de garde : une réponse coupée ne se lit pas, donc ne
-    // remplace jamais le brouillon.
-    schema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['prompt'],
-      properties: { prompt: { type: 'string' } },
-    },
-    prompt: `<memoire>\n${await memoire($)}\n</memoire>\n\n<conversation>\n${await conversation($)}\n</conversation>\n\n<brouillon>\n${brouillon}\n</brouillon>`,
-  })
+  const contexte = `<memoire>\n${await memoire($)}\n</memoire>\n\n<conversation>\n${await conversation($)}\n</conversation>`
+  const demander = (model: 'opus' | 'sonnet') =>
+    $.model
+      .complete({
+        model,
+        effort: 'medium',
+        maxTokens: 10_000,
+        timeoutMs: 90_000,
+        system: CONSIGNE,
+        // Le JSON sert de garde : une réponse coupée ne se lit pas, donc ne
+        // remplace jamais le brouillon.
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['prompt'],
+          properties: { prompt: { type: 'string' } },
+        },
+        prompt: `${contexte}\n\n<brouillon>\n${brouillon}\n</brouillon>`,
+      })
+      .catch(() => undefined)
+  // Opus peut manquer : forfait, règle d'une organisation, surcharge.
+  let r = await demander('opus')
+  if (!r || (!r.isAnswered && r.reason === 'api-error')) r = await demander('sonnet')
   let mieux: unknown
   try {
-    mieux = r.isAnswered && JSON.parse(r.text.match(/\{[\s\S]*\}/)?.[0] ?? '').prompt
+    mieux = r?.isAnswered && JSON.parse(r.text.match(/\{[\s\S]*\}/)?.[0] ?? '').prompt
   } catch {}
   if (typeof mieux !== 'string' || !mieux.trim()) {
-    $.ui.toast(dire('Could not improve it right now. Your text is unchanged.', 'Amélioration impossible pour le moment. Ton texte n’a pas changé.'))
+    $.ui.toast(dire('failed'))
 
     return undefined
   }
 
   if ((await $.prompt.read()).text !== brouillon) {
-    $.ui.toast(dire('You edited your text in the meantime, so it was left alone.', 'Tu as modifié ton texte entre-temps : je n’y ai pas touché.'))
+    $.ui.toast(dire('edited'))
 
     return undefined
   }
   if (!(await $.prompt.fill({ text: mieux.trim() })).isFilled) {
-    $.ui.toast(dire('The prompt box did not accept the text.', 'La zone de saisie n’a pas accepté le texte.'))
+    $.ui.toast(dire('refused'))
 
     return undefined
   }

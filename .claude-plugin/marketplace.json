@@ -1,11 +1,12 @@
 {
   "name": "right-model",
+  "description": "right-model, a Claude Code mod that picks the right model and effort level for each request",
   "owner": { "name": "Smery55" },
   "plugins": [
     {
       "name": "right-model",
       "source": "./",
-      "description": "Picks the right Claude model and effort level for each request, in the conversation and for subagents"
+      "description": "Picks the right Claude model and effort level for each request and each subagent, shows it above the prompt in your language, and turns a rough draft into a clear request"
     }
   ]
 }
