@@ -93,6 +93,22 @@ On a Mac, it runs `/usr/bin/defaults read -g AppleLanguages` when a session star
 
 If the sorting fails or takes more than 8 seconds, your request goes out with the model and effort you picked.
 
+## Exactly what it does on your computer
+
+**Files it writes.** Only its log, one file per conversation in `~/.claude/right-model/journal/` (or `$CLAUDE_CONFIG_DIR/right-model/journal/`). Only the mod reads them, for `/right-model stats`. It never writes a build, start-up, settings or instructions file: it reads `CLAUDE.md` and `MEMORY.md` for **Improve**, and never changes them.
+
+**Programs it starts.** One, on a Mac only: `/usr/bin/defaults read -g AppleLanguages`, once per session, because Claude Code reports `en-US` there whatever the system language is. Nowhere else does it start a program, and it never runs a shell.
+
+**What it reads and where that goes.** It reads your request, the end of the conversation, your draft when you click **Improve**, and the files named above. All of it goes to one place: Claude models, through Claude Code's own model call, on your account, as listed in the table above. It makes no other network request.
+
+**What it changes in each turn.**
+
+- The model and the effort of your turns. The model you picked is the ceiling, unless you click **Stronger**.
+- The model and the effort of `general-purpose`, `Explore` and `Plan` subagents. It leaves a subagent alone when the call sets its model or effort, and never gives it a stronger model than its parent's.
+- When a job looks like it splits into independent parts, it adds one note to your request saying so, and leaves the decision to Claude. The note says to keep decisions, deployments and anything that needs your approval in the main conversation.
+- It never changes the text of your request, Claude's replies or tool calls, and it adds no tool call. It reads Agent tool calls only to see whether they set an effort.
+- It adds one command, `/right-model`, and the row above the prompt.
+
 ## Turn it off or remove it
 
 - For the current conversation: `/right-model`, or click the dot.
