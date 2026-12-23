@@ -21,6 +21,7 @@ Dans l’application de bureau : **+** à côté de la zone de saisie, puis **Pl
 - **Sous-agents** : chacun reçoit son propre modèle et son propre effort.
 - **Plus léger / Plus fort** : corrige le choix. Le mod apprend de tes 12 dernières corrections.
 - **✦ Améliorer** : transforme ton brouillon en demande claire et complète. Rien n’est jamais envoyé à ta place, et **Annuler** rend ton texte.
+- **`/right-model improve`** suivi de ton brouillon : la même réécriture, dès le premier message, quand les boutons du bandeau sont encore inactifs dans l’app.
 - **`/right-model stats`** : ce que le mod a changé en 30 jours.
 - **Langue** : celle de ton ordinateur. 36 langues incluses, les autres sont traduites une fois par Claude.
 

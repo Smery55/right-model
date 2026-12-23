@@ -21,6 +21,7 @@ In der Desktop-App: **+** neben dem Eingabefeld, dann **Plugins**, **Add marketp
 - **Subagenten**: Jeder bekommt sein eigenes Modell und seinen eigenen Aufwand.
 - **Leichter / Stärker**: korrigiert die Wahl. Der Mod lernt aus deinen letzten 12 Korrekturen.
 - **✦ Verbessern**: macht aus deinem Entwurf eine klare, vollständige Anfrage. Nichts wird für dich abgeschickt, und **Rückgängig** bringt deinen Text zurück.
+- **`/right-model improve`** gefolgt von deinem Entwurf: dieselbe Überarbeitung schon vor der ersten Nachricht, solange die Schaltflächen der Leiste in der App noch inaktiv sind.
 - **`/right-model stats`**: was der Mod in 30 Tagen geändert hat.
 - **Sprache**: die deines Computers. 36 Sprachen sind enthalten, alle anderen übersetzt Claude einmalig.
 

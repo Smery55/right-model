@@ -284,23 +284,17 @@ async function conversation($: EngineInterface) {
     .join('\n\n')
 }
 
-// Réécrit le brouillon dans la zone de saisie. Rend le texte d'origine si la
-// zone a changé, sinon rien ; chaque refus est dit à l'utilisateur.
-async function ameliorer($: EngineInterface): Promise<string | undefined> {
-  const { text: brouillon } = await $.prompt.read()
-  const refus = !brouillon.trim()
+const refusDe = (brouillon: string) =>
+  !brouillon.trim()
     ? dire('empty')
     : brouillon.trimStart().startsWith('/')
       ? dire('slash')
       : brouillon.length > MAX
         ? dire('tooLong')
         : undefined
-  if (refus) {
-    $.ui.toast(refus)
 
-    return undefined
-  }
-
+// Le brouillon réécrit, ou rien si aucune réponse n'est utilisable.
+async function reecrit($: EngineInterface, brouillon: string): Promise<string | undefined> {
   const contexte = `<memoire>\n${await memoire($)}\n</memoire>\n\n<conversation>\n${await conversation($)}\n</conversation>`
   const demander = (model: 'opus' | 'sonnet') =>
     $.model.complete({
@@ -326,7 +320,23 @@ async function ameliorer($: EngineInterface): Promise<string | undefined> {
   try {
     mieux = r?.isAnswered && JSON.parse(r.text.match(/\{[\s\S]*\}/)?.[0] ?? '').prompt
   } catch {}
-  if (typeof mieux !== 'string' || !mieux.trim()) {
+
+  return typeof mieux === 'string' && mieux.trim() ? mieux.trim() : undefined
+}
+
+// Réécrit le brouillon dans la zone de saisie. Rend le texte d'origine si la
+// zone a changé, sinon rien ; chaque refus est dit à l'utilisateur.
+async function ameliorer($: EngineInterface): Promise<string | undefined> {
+  const { text: brouillon } = await $.prompt.read()
+  const refus = refusDe(brouillon)
+  if (refus) {
+    $.ui.toast(refus)
+
+    return undefined
+  }
+
+  const mieux = await reecrit($, brouillon)
+  if (!mieux) {
     $.ui.toast(dire('failed'))
 
     return undefined
@@ -337,13 +347,28 @@ async function ameliorer($: EngineInterface): Promise<string | undefined> {
 
     return undefined
   }
-  if (!(await $.prompt.fill({ text: mieux.trim() })).isFilled) {
+  if (!(await $.prompt.fill({ text: mieux })).isFilled) {
     $.ui.toast(dire('refused'))
 
     return undefined
   }
 
   return brouillon
+}
+
+// `/right-model improve <brouillon>` : avant le premier message, l'app dessine le
+// bandeau mais coupe ses boutons. Le brouillon a quitté la zone de saisie : tout
+// ce qui ne peut pas y revenir est rendu en réponse.
+async function ameliorerCommande($: EngineInterface, brouillon: string): Promise<string> {
+  const refus = refusDe(brouillon)
+  if (refus) return brouillon ? `${refus}\n\n${brouillon}` : refus
+  const mieux = await reecrit($, brouillon)
+  if (!mieux) return `${dire('failed')}\n\n${brouillon}`
+  if ((await $.prompt.read()).text || !(await $.prompt.fill({ text: mieux })).isFilled)
+    return mieux
+  await noter($, { original: brouillon })
+
+  return `✦ ${dire('improve')}`
 }
 
 // --- Le mod ---
@@ -483,6 +508,7 @@ export const register: Register = (on, options) => {
   let reponse = ''
   let delaiTri = 0
   let session = '' // `/resume` change de conversation sans relancer le mod
+  let vierge = '' // la session où seul `improve` a servi : tout reste à choisir
   let attendue = false // une demande de l'utilisateur attend son tour
   let estDemande = false // le tour en cours répond à une demande de l'utilisateur
   let choisi: { modele?: Modele; effort?: Effort } = {} // le sélecteur de l'app
@@ -509,7 +535,7 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: 'right-model',
       description: dire('command'),
-      argumentHint: '[stats]',
+      argumentHint: '[stats | improve …]',
     })
 
     return next(e)
@@ -518,6 +544,20 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'right-model' }, async ($, e) => {
     const voulu = e.args.trim().toLowerCase()
     if (voulu === 'stats') return { text: await bilan($) }
+    const brouillon = /^improve(?:\s+([\s\S]*))?$/i.exec(e.args.trim())
+    if (brouillon) {
+      // La commande laisse une trace dans la conversation, qui n'a pourtant pas
+      // commencé : la demande suivante doit encore pouvoir choisir le modèle.
+      const passe = await $.session.messages()
+      if (!choix && Array.isArray(passe) && !passe.some(m => m.role === 'assistant'))
+        vierge = await $.session.id()
+      await noter($, { redaction: true })
+      try {
+        return { text: await ameliorerCommande($, brouillon[1] ?? '') }
+      } finally {
+        await noter($, { redaction: false })
+      }
+    }
     if (voulu) return { text: dire('command') }
 
     return { text: dire((await basculer($)) ? 'on' : 'off') }
@@ -540,7 +580,8 @@ export const register: Register = (on, options) => {
 
     // Sans `{ last: 1 }` : la version en ligne de commande (2.1.319) le refuse.
     const passe = await $.session.messages()
-    const estDebut = Array.isArray(passe) && passe.length === 0
+    const estDebut = Array.isArray(passe) && (passe.length === 0 || vierge === ouverte)
+    vierge = ''
     if (estDebut) {
       choix = auto = undefined
       reponse = ''

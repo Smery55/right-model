@@ -12,11 +12,12 @@ function moteur(on: On) {
   const m = {
     verdict: '' as string,
     tris: 0,
-    messages: [] as { role: 'user'; text: string; toolUses: [] }[],
+    messages: [] as { role: 'user' | 'assistant'; text: string; toolUses: [] }[],
     envois: [] as Envoi[],
     agents: [] as Record<string, unknown>[],
     contexte: undefined as readonly string[] | undefined,
     saisie: '',
+    sansZone: false,
     systeme: '',
     recu: '',
     modeles: [] as string[],
@@ -65,6 +66,7 @@ function moteur(on: On) {
   })
   on('prompt.read', () => ({ value: { text: m.saisie, cursor: 0 } }) as never)
   on('prompt.fill', (_, e) => {
+    if (m.sansZone) return { isFilled: false }
     m.saisie = e.text
 
     return { isFilled: true }
@@ -372,6 +374,54 @@ test('Améliorer ne perd jamais le brouillon', async ($, on) => {
   }
   expect(m.tris).toBe(tris)
   await ui.unmount()
+})
+
+const commander = async ($: Engine, args: string) =>
+  (await $.command.run({ command: 'right-model', args } as never)).text
+
+test('/right-model improve réécrit le brouillon dans la zone, Annuler le rend', async ($, on) => {
+  const m = moteur(on)
+  m.verdict = JSON.stringify({ prompt: 'Fais le TRUC.' })
+
+  expect(await commander($, 'Improve fé le TRUC\nvite')).toContain('✦')
+  expect(m.recu).toContain('<brouillon>\nfé le TRUC\nvite\n</brouillon>')
+  expect(m.saisie).toBe('Fais le TRUC.')
+  const ui = await bandeau($)
+  await ui.press({ key: 'annuler' })
+  expect(m.saisie).toBe('fé le TRUC\nvite')
+  await ui.unmount()
+})
+
+test('/right-model improve ne perd jamais un texte', async ($, on) => {
+  const m = moteur(on)
+  expect(await commander($, 'improve mon texte')).toContain('mon texte') // aucune réponse
+  expect(await commander($, 'improve /clear')).toContain('/clear')
+
+  m.verdict = JSON.stringify({ prompt: 'mieux' })
+  m.saisie = 'tapé entre-temps'
+  expect(await commander($, 'improve mon texte')).toBe('mieux')
+  expect(m.saisie).toBe('tapé entre-temps')
+  m.saisie = ''
+  m.sansZone = true
+  expect(await commander($, 'improve mon texte')).toBe('mieux')
+
+  const tris = m.tris
+  expect(await commander($, 'improve')).not.toContain('✦')
+  expect(m.tris).toBe(tris)
+})
+
+test('après /right-model improve, la première demande choisit encore le modèle', async ($, on) => {
+  const m = moteur(on)
+  m.verdict = JSON.stringify({ prompt: 'mieux' })
+  await commander($, 'improve mon texte')
+  m.messages = [{ role: 'user', text: '/right-model improve mon texte', toolUses: [] }]
+  expect(await demander($, m, tri('bref'))).toEqual({ model: 'haiku', effort: 'low' })
+
+  // En cours de conversation, elle ne fait pas redescendre le modèle.
+  await demander($, m, tri('exigeant'))
+  m.verdict = JSON.stringify({ prompt: 'mieux' })
+  await commander($, 'improve la suite')
+  expect((await demander($, m, tri('bref')))?.model).toBe('claude-opus-5-5')
 })
 
 test('Améliorer lit la mémoire du projet et la conversation', async ($, on) => {

@@ -21,6 +21,7 @@ No aplicativo para desktop: **+** ao lado da caixa de texto, depois **Plugins**,
 - **Subagentes**: cada um recebe seu próprio modelo e esforço.
 - **Mais leve / Mais forte**: corrige a escolha. O mod aprende com suas últimas 12 correções.
 - **✦ Melhorar**: transforma seu rascunho em um pedido claro e completo. Nada é enviado por você, e **Desfazer** traz seu texto de volta.
+- **`/right-model improve`** seguido do seu rascunho: a mesma reescrita desde a primeira mensagem, quando os botões da barra ainda estão inativos no app.
 - **`/right-model stats`**: o que o mod mudou em 30 dias.
 - **Idioma**: o do seu computador. 36 idiomas incluídos; os outros são traduzidos uma única vez pelo Claude.
 

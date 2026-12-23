@@ -21,6 +21,7 @@ En la aplicación de escritorio: **+** junto al cuadro de texto, luego **Plugins
 - **Subagentes**: cada uno recibe su propio modelo y esfuerzo.
 - **Más ligero / Más potente**: corrige la elección. El mod aprende de tus últimas 12 correcciones.
 - **✦ Mejorar**: convierte tu borrador en una petición clara y completa. Nunca se envía nada en tu nombre, y **Deshacer** recupera tu texto.
+- **`/right-model improve`** seguido de tu borrador: la misma reescritura desde el primer mensaje, cuando los botones de la barra aún están inactivos en la app.
 - **`/right-model stats`**: lo que el mod ha cambiado en 30 días.
 - **Idioma**: el de tu ordenador. Incluye 36 idiomas; Claude traduce los demás una sola vez.
 

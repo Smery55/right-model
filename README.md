@@ -32,6 +32,7 @@ Then start a new conversation. Tested on Windows with Claude Code 2.1.319 and 2.
 - **Bar above the prompt**: shows the current model and effort. Click the dot to turn automatic selection on or off.
 - **Lighter / Stronger**: correct the choice. The mod learns from your last 12 corrections.
 - **✦ Improve**: rewrites your draft into a clear, complete request, using your project's instructions and the conversation. Nothing is ever sent for you, and **Undo** brings your text back.
+- **`/right-model improve`** followed by your draft: the same rewriting, from the very first message. The desktop app keeps the buttons of the bar inactive until a conversation has started.
 - **`/right-model stats`**: what the mod changed over the last 30 days, counted against the model and effort you had picked.
 
 In a terminal, press `ctrl+x` then `tab` to reach the bar with the keyboard.
